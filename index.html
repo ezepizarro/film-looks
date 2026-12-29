@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NOVA film looks</title>
+<meta name="claude:search" content="A browser-based film-look previewer with a shelf of illustrated 35mm film canisters: open a photo and try 79 film emulations (colour negative, slide, black and white, cinema and cross-process looks) live, with variants, strength, grain and a before/after split. Works like a LUT preview tool or a film simulation picker in a darkroom-style dark interface. Everything runs locally in the browser with WebGL.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#121011;--panel:#1c191a;--line:#2e2a2b;--ink:#f2ece6;--mute:#a59d96;--acc:#ff4b2b;--film:#d98b3a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;margin:0;line-height:1.05}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:14px 20px;border-bottom:1px solid var(--line)}
+header h1{font-size:34px;font-weight:800;letter-spacing:.5px}
+header h1 b{color:var(--acc)}
+header p{margin:0;color:var(--mute);font-size:15px;flex:1 1 260px}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border-radius:22px;border:1px solid var(--line);background:var(--panel);font-weight:600}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn:hover{filter:brightness(1.12)}
+.btn[hidden]{display:none}
+</style>
+<header>
+  <h1>NOVA <b>film looks</b></h1>
+  <p>Pick a roll from the NOVA film shelf and see it on your own photo, live. Everything runs in your browser; the photo is not uploaded anywhere.</p>
+  <label class="btn pri" for="file">Open photo</label>
+  <input id="file" type="file" accept="image/*" hidden>
+  <button class="btn" id="save" hidden>Save JPEG</button>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr) 400px;height:calc(100vh - 74px);min-height:560px}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr);height:auto}}
+#stage{position:relative;display:flex;align-items:center;justify-content:center;padding:16px;background:#0b0a0a;overflow:hidden}
+@media(max-width:900px){#stage{height:62vh;min-height:320px}}
+#wrap{position:relative;max-width:100%;max-height:100%;line-height:0;touch-action:none}
+#cv{max-width:100%;max-height:calc(100vh - 140px);width:auto;height:auto;display:block;box-shadow:0 10px 40px #000a}
+@media(max-width:900px){#cv{max-height:calc(62vh - 32px)}}
+#split{position:absolute;top:0;bottom:0;width:2px;background:#fff;left:50%;pointer-events:none;box-shadow:0 0 0 1px #0006}
+#split::after{content:"";position:absolute;top:50%;left:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0008}
+.tag{position:absolute;top:10px;padding:2px 10px;border-radius:12px;background:#000a;color:#fff;font:600 13px/22px Barlow,sans-serif;pointer-events:none}
+#tb{left:10px}#ta{right:10px}
+#drop{position:absolute;inset:8px;border:2px dashed var(--acc);border-radius:12px;display:none;align-items:center;justify-content:center;background:#000b;font:800 30px "Barlow Condensed",sans-serif;z-index:3}
+#stage.over #drop{display:flex}
+#loading{position:absolute;inset:auto 16px 16px auto;padding:6px 14px;border-radius:14px;background:#000c;color:var(--mute);font-size:14px}
+#empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:20px;background:radial-gradient(ellipse at 50% 40%,#2a2322,#0b0a0a 70%)}
+#empty[hidden]{display:none}
+#bigcan{width:min(360px,80%);height:auto}
+#ebrand{font:800 15px "Barlow Condensed",sans-serif;letter-spacing:3px;color:var(--film)}
+#estock{margin:0 0 12px;font:800 clamp(36px,6vw,52px)/1 "Barlow Condensed",sans-serif}
+#empty small{color:var(--mute);font-size:13px}
+</style>
+<main>
+<section id="stage" aria-label="Photo preview">
+  <div id="wrap">
+    <canvas id="cv" width="1" height="1"></canvas>
+    <div id="split" hidden></div>
+    <span class="tag" id="tb" hidden>Original</span><span class="tag" id="ta" hidden></span>
+  </div>
+  <div id="drop">Drop photo to load</div>
+  <div id="loading">Loading film looks…</div>
+  <div id="empty">
+    <canvas id="bigcan" width="360" height="300" aria-hidden="true"></canvas>
+    <h2 id="ebrand"></h2><p id="estock"></p>
+    <label class="btn pri" for="file">Open a photo to try it</label>
+    <small>or drop / paste an image here · JPEG, PNG, WebP</small>
+  </div>
+</section>
+
+<style>
+aside{display:flex;flex-direction:column;background:var(--panel);border-left:1px solid var(--line);min-height:0;overflow-y:auto}
+@media(max-width:900px){aside{border-left:0;border-top:1px solid var(--line)}}
+#now{padding:16px 18px 12px;border-bottom:1px solid var(--line)}
+#now h2{font-size:32px;font-weight:800}
+#brand{color:var(--film);font:800 14px "Barlow Condensed",sans-serif;letter-spacing:3px;min-height:18px}
+.facts{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.facts span{padding:2px 12px;border-radius:14px;border:1px solid var(--line);font-size:13px;color:var(--mute)}
+.facts b{color:var(--ink);font-weight:600;margin-left:4px}.facts .k{border-color:var(--film)}.facts .k b{color:var(--film)}
+.rate{display:grid;grid-template-columns:repeat(4,auto);justify-content:start;gap:2px 16px;font-size:13px;color:var(--mute);margin-bottom:10px}
+.rate i{display:block;font-style:normal;letter-spacing:2px;color:var(--film)}
+.rate i em{color:#4a4240;font-style:normal}
+.rate:empty,.facts:empty{display:none}
+#desc{color:var(--mute);font-size:15px;margin:2px 0 10px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{min-height:34px;padding:0 12px;border-radius:17px;border:1px solid var(--line);background:transparent;font-size:14px;font-weight:500}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.row{display:grid;grid-template-columns:80px minmax(0,1fr) 44px;align-items:center;gap:10px;margin-top:10px;font-size:14px;color:var(--mute)}
+.row output{text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
+.tools{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.tools .chip{min-height:38px}
+#filters{padding:12px 18px 8px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--line)}
+#q{width:100%;min-height:44px;border-radius:22px;border:1px solid var(--line);background:var(--bg);padding:0 16px;font-size:16px}
+.tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.tabs .chip{flex:none}
+#list{flex:1 0 auto;padding:8px 10px 20px;display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px;align-content:start}
+@media(max-width:900px){#list{max-height:none}}
+.lk{display:flex;flex-direction:column;gap:5px;padding:5px;border-radius:10px;border:2px solid transparent;background:none;text-align:left}
+.lk canvas{width:100%;aspect-ratio:6/5;border-radius:8px;background:radial-gradient(ellipse at 45% 45%,#2f2827,#141111 75%);display:block}
+.lk b{font:600 15px/1.1 "Barlow Condensed",sans-serif;letter-spacing:.2px}
+.lk small{color:var(--mute);font-size:12px;line-height:1.2;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.lk:hover{background:#ffffff0d}
+.lk[aria-pressed=true]{border-color:var(--acc);background:#ff4b2b14}
+#credits{padding:10px 18px 14px;border-top:1px solid var(--line);font-size:13px;color:var(--mute)}
+#credits a{color:var(--ink)}
+</style>
+<aside aria-label="Film looks">
+  <div id="now">
+    <div id="brand"></div>
+    <h2 id="name">Original</h2>
+    <p id="desc">Pick a film below.</p>
+    <div class="facts" id="facts"></div>
+    <div class="rate" id="rate"></div>
+    <div class="chips" id="vars" aria-label="Variants"></div>
+    <div class="row"><label for="amt">Strength</label><input id="amt" type="range" min="0" max="100" value="100"><output id="amtv">100%</output></div>
+    <div class="row"><label for="grain">Grain</label><input id="grain" type="range" min="0" max="100" value="0"><output id="grainv">0</output></div>
+    <div class="tools">
+      <button class="chip" id="cmp" aria-pressed="false">Before / after</button>
+      <button class="chip" id="none">Original</button>
+      <button class="chip" id="rnd">Surprise me</button>
+    </div>
+  </div>
+  <div id="filters">
+    <input id="q" type="search" placeholder="Search films, e.g. Portra, Velvia, Tri-X" aria-label="Search films">
+    <div class="tabs" id="tabs"></div>
+  </div>
+  <div id="list"></div>
+  <div id="credits">Looks from <a href="https://github.com/frxncyyy/nova">NOVA</a> (MIT + Commons Clause). Film LUTs: <a href="https://github.com/YahiaAngelo/Film-Luts">Film-Luts</a> (MIT, after Pat David's HaldCLUTs) and <a href="https://github.com/t3mujinpack/t3mujinpack">t3mujinpack</a> (MIT). ↑ ↓ keys step through films.</div>
+</aside>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SHELVES=[['ALL','All'],['COLOUR','Colour neg'],['SLIDE','Slide'],['B&W','B&W'],['CINE','Cine'],['CREATIVE','Creative']];
+const GRAIN=[0,30,55,80];
+let pending=null,looks=[],lut=null,cur=-1,vi=0,shelf='ALL',split=1,cmp=false,img=null,thumbSrc=null,texCache=new Map();
+
+// ---------- WebGL ----------
+const cv=$('cv'),gl=cv.getContext('webgl2',{preserveDrawingBuffer:true,premultipliedAlpha:false});
+if(!gl){$('loading').textContent='This browser has no WebGL2, so the preview cannot run.';}
+const VS=`#version 300 es
+in vec2 p;out vec2 uv;void main(){uv=p*.5+.5;gl_Position=vec4(p,0,1);}`;
+const FS=`#version 300 es
+precision highp float;precision highp sampler3D;
+in vec2 uv;out vec4 o;uniform sampler2D img;uniform sampler3D lut;uniform float n,amt,grain,split,on,mono,seed;uniform vec2 res;
+float h(vec2 p){p=fract(p*vec2(443.897,441.423)+seed);p+=dot(p,p.yx+19.19);return fract((p.x+p.y)*p.x);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
+void main(){
+  vec2 t=vec2(uv.x,1.-uv.y);vec3 c=texture(img,t).rgb;
+  if(on>.5&&uv.x<=split){
+    vec3 g=texture(lut,c*((n-1.)/n)+.5/n).rgb;c=mix(c,g,amt);
+    if(grain>0.){
+      vec2 px=t*res;float sc=max(1.,res.x/1800.);
+      float z=(noise(px/(1.2*sc))*.65+noise(px/(2.6*sc)+17.3)*.35)-.5;
+      float l=dot(c,vec3(.299,.587,.114));float w=.35+2.6*l*(1.-l);
+      c+=z*grain*.32*w;
+    }
+  }
+  o=vec4(clamp(c,0.,1.),1);}`;
+let prog,imgTex,U={};
+function initGL(){
+  const sh=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(x);return x};
+  prog=gl.createProgram();gl.attachShader(prog,sh(gl.VERTEX_SHADER,VS));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(prog);gl.useProgram(prog);
+  const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  const l=gl.getAttribLocation(prog,'p');gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);
+  for(const k of['img','lut','n','amt','grain','split','on','mono','seed','res'])U[k]=gl.getUniformLocation(prog,k);
+  gl.uniform1i(U.img,0);gl.uniform1i(U.lut,1);
+  imgTex=gl.createTexture();
+}
+function lutTex(v){
+  const key=v.o;if(texCache.has(key))return texCache.get(key);
+  const t=gl.createTexture();gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_3D,t);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+  gl.texImage3D(gl.TEXTURE_3D,0,gl.RGB8,v.n,v.n,v.n,0,gl.RGB,gl.UNSIGNED_BYTE,lut.subarray(v.o,v.o+v.n**3*3));
+  for(const p of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_3D,p,gl.LINEAR);
+  for(const p of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T,gl.TEXTURE_WRAP_R])gl.texParameteri(gl.TEXTURE_3D,p,gl.CLAMP_TO_EDGE);
+  texCache.set(key,t);return t;
+}
+function setImage(src){
+  const max=Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),3000);
+  let w=src.naturalWidth||src.width,h=src.naturalHeight||src.height;const k=Math.min(1,max/Math.max(w,h));w=Math.round(w*k);h=Math.round(h*k);
+  const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(src,0,0,w,h);
+  cv.width=w;cv.height=h;gl.viewport(0,0,w,h);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,imgTex);gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);
+  for(const p of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.LINEAR);
+  for(const p of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
+  img=true;$('empty').hidden=true;draw();
+}
+function draw(forExport){
+  if(!img||!prog)return;
+  const L=looks[cur],v=L&&L.v[vi];
+  gl.uniform1f(U.on,L?1:0);
+  if(L){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_3D,lutTex(v));gl.uniform1f(U.n,v.n);}
+  gl.uniform1f(U.amt,$('amt').value/100);gl.uniform1f(U.grain,$('grain').value/100);
+  gl.uniform1f(U.split,forExport||!cmp?1.01:split);gl.uniform1f(U.seed,.37);gl.uniform2f(U.res,cv.width,cv.height);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  const show=cmp&&L;$('split').hidden=$('tb').hidden=$('ta').hidden=!show;
+  if(show){$('split').style.left=(split*100)+'%';$('ta').textContent=L.name;}
+}
+// ---------- film canisters ----------
+
+const TW=320,TH=150,UF=156,ULIP=232,LS=2;
+const FONT={big:"800 76px 'Barlow Condensed',sans-serif",name:"800 36px 'Barlow Condensed',sans-serif",sm:"600 18px 'Barlow Condensed',sans-serif"};
+function labelTex(L){
+  const c=document.createElement('canvas');c.width=TW*LS;c.height=TH*LS;const x=c.getContext('2d');x.scale(LS,LS);
+  const rect=(u,v,w,h,k)=>{x.fillStyle=k;x.fillRect(u,v,w,h)};
+  const text=(f,u,base,s,k,track,fit,align)=>{
+    x.font=FONT[f];x.fillStyle=k;let ls=(track||0)/16;
+    const W=()=>{x.letterSpacing=ls+'px';return x.measureText(s).width-ls};
+    let w=W();if(fit)while(ls>-2&&w>108){ls-=.25;w=W();}
+    const sx=fit&&w>108?108/w:1;x.save();x.translate(align===-1?u:u-w*sx/2,base);x.scale(sx,1);x.textBaseline='alphabetic';x.textAlign='left';x.fillText(s,0,0);x.restore();return w;
+  };
+  const vtext=(f,u,mid,s,k,track)=>{x.save();x.translate(u,mid);x.rotate(-Math.PI/2);text(f,0,6,s,k,track);x.restore();};
+  const C=L.can,ink=C.ink,u=UF,exp='135-36';
+  const common=k=>{rect(ULIP-5,0,10,TH,'#171616');rect(ULIP-7,0,2,TH,'#c0c5cb');rect(ULIP+5,0,2,TH,'#c0c5cb');};
+  const P={cream:'#e2dfda',yel:'#f4ad29',org:'#e6802f',red:'#dc252c',blk:'#151413',wht:'#eeebe5',crim:'#a81d2a',grn:'#2a9a5f',dkg:'#0c5630',vio:'#5f3290',lil:'#e1d1f2',blu:'#5a9ad3'};
+  switch(C.painter){
+  case 1:rect(0,0,TW,TH,P.cream);rect(0,0,TW,24,P.yel);rect(0,24,TW,4,P.org);text('sm',u,17,'KODAK PROFESSIONAL',P.red,24,1);text('name',u,58,'PORTRA',P.blk,40,1);text('big',u,112,'400',P.blk);
+    rect(0,120,TW,3,P.org);rect(0,125,TW,9,P.yel);text('sm',u,147,exp,P.blk,16);vtext('name',u-62,76,'KODAK',P.red,24);common(P.blk);break;
+  case 2:{rect(0,0,TW,TH,'#121111');rect(0,10,TW,3,P.red);rect(0,TH-13,TW,3,P.red);text('name',u,44,'CINESTILL',P.wht,24,1);
+    x.font=FONT.big;x.letterSpacing='0px';const w=x.measureText('800T').width,x0=u-w/2,w8=text('big',x0,104,'800',P.wht,0,0,-1);text('big',x0+w8,104,'T',P.red,0,0,-1);
+    text('sm',u,124,'TUNGSTEN 3200K',P.red,24,1);text('sm',u,139,exp,P.wht,16);common(P.wht);break;}
+  case 3:rect(0,0,TW,TH,P.crim);rect(0,6,TW,5,P.yel);rect(0,TH-11,TW,5,P.yel);text('sm',u,30,'KODAK PROFESSIONAL',P.yel,24,1);text('name',u,60,'EKTAR',P.wht,48,1);text('big',u,116,'100',P.yel);text('sm',u,132,exp,P.wht,16);common(P.wht);break;
+  case 4:rect(0,0,TW,TH,P.yel);rect(0,36,TW,32,P.red);text('sm',u,24,'KODAK',P.red,48,1);text('name',u,62,'GOLD',P.wht,56,1);text('big',u,122,'200',P.blk);text('sm',u,140,exp,P.blk,16);vtext('sm',u-60,96,'COLOR',P.red,24);common(P.blk);break;
+  case 5:rect(0,0,TW,TH,P.grn);rect(0,72,TW,52,P.dkg);rect(0,124,TW,3,P.red);text('sm',u,24,'FUJIFILM',P.wht,48,1);text('name',u,58,'SUPERIA',P.wht,24,1);text('big',u,118,'400',P.wht);text('sm',u,142,exp,P.wht,16);common(P.wht);break;
+  case 6:rect(0,0,TW,TH,P.vio);rect(0,0,TW,6,P.lil);rect(0,TH-6,TW,6,P.lil);text('sm',u,28,'FUJICHROME',P.wht,32,1);text('name',u,58,'VELVIA',P.wht,40,1);text('big',u,116,'50',P.lil);text('sm',u,134,'RVP 50',P.wht,24);common(P.wht);break;
+  case 7:rect(0,0,TW,TH,'#ece9e4');rect(0,40,TW,76,'#141312');rect(0,116,TW,3,P.blu);text('name',u,32,'ILFORD','#141312',48,1);text('big',u,92,'HP5',P.wht);text('sm',u,108,'PLUS',P.blu,64,1);
+    text('name',u-16,142,'400','#141312',24);text('sm',u+30,141,exp,'#141312');common('#141312');break;
+  case 8:rect(0,0,TW,TH,'#121111');rect(0,14,TW,50,P.yel);text('sm',u,30,'KODAK','#121111',48,1);text('name',u,56,'TRI-X','#121111',40,1);text('big',u,120,'400',P.wht);
+    text('sm',u-30,138,'TX',P.red,16);text('sm',u+14,138,exp,P.wht,16);common(P.wht);break;
+  default:{
+    const [bg,band,acc,txt,num]=ink,bottom=(C.sub?C.sub+'  ':'')+exp;
+    x.font=FONT.name;x.letterSpacing='-2px';const word=x.measureText(C.word).width<=108?'name':'sm';
+    rect(0,0,TW,TH,bg);
+    if(C.style===1){rect(0,0,TW,24,band);rect(0,24,TW,4,acc);text('sm',u,17,C.top,acc,24,1);text(word,u,58,C.word,txt,40,1);text('big',u,112,C.num,num,0,1);rect(0,120,TW,3,acc);rect(0,125,TW,9,band);text('sm',u,147,bottom,txt,16,1);}
+    else if(C.style===2){rect(0,6,TW,5,acc);rect(0,TH-11,TW,5,acc);text('sm',u,30,C.top,acc,24,1);text(word,u,60,C.word,txt,40,1);text('big',u,116,C.num,num,0,1);text('sm',u,133,bottom,txt,16,1);}
+    else{rect(0,36,TW,34,band);text('sm',u,26,C.top,acc,40,1);text(word,u,63,C.word,txt,48,1);text('big',u,122,C.num,num,0,1);text('sm',u,140,bottom,num,16,1);}
+    common(txt);}
+  }
+  return c;
+}
+const texMemo=new Map();
+function leaderColour(L){const C=L.can;if(C.painter===6)return '#3b2a4e';if(C.painter===7)return '#4f4f4e';if(C.painter===8)return '#494847';if(C.leader){const v=Math.round(C.leader*1.0);return `rgb(${v},${v},${v})`;}return '#5a4434';}
+function drawCan(cv,L){
+  const x=cv.getContext('2d'),W=cv.width,H=cv.height;x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,W,H);
+  if(!L){x.fillStyle='#3a3433';x.font=`600 ${H*.09}px Barlow,sans-serif`;x.textAlign='center';x.fillText('No film',W/2,H/2);return;}
+  let tex=texMemo.get(L.name);if(!tex){tex=labelTex(L);texMemo.set(L.name,tex);}
+  const d=Math.round(Math.min(W*.42,H*.5)),k=d/118,lh=TH*k,cx=W*.42,top=(H-lh)/2+H*.02,left=cx-d/2,ry=d*.11,rim=d*.07;
+  // floor shadow
+  const sh=x.createRadialGradient(cx+d*.25,top+lh+rim+ry*.6,2,cx+d*.25,top+lh+rim+ry*.6,d*1.2);sh.addColorStop(0,'#000a');sh.addColorStop(1,'#0000');
+  x.fillStyle=sh;x.beginPath();x.ellipse(cx+d*.25,top+lh+rim+ry*.6,d*1.15,ry*1.4,0,0,7);x.fill();
+  // film leader behind can, coming out of the lip on the right
+  const lc=leaderColour(L),ly=top+lh*.2,lhgt=lh*.6,lx=cx+d*.38,len=d*.95;
+  x.save();x.beginPath();x.moveTo(lx,ly);x.lineTo(lx+len*.75,ly);x.quadraticCurveTo(lx+len,ly,lx+len,ly+lhgt*.18);x.lineTo(lx+len,ly+lhgt*.62);x.lineTo(lx+len*.55,ly+lhgt*.62);
+  x.quadraticCurveTo(lx+len*.45,ly+lhgt,lx+len*.25,ly+lhgt);x.lineTo(lx,ly+lhgt);x.closePath();
+  const lg=x.createLinearGradient(0,ly,0,ly+lhgt);lg.addColorStop(0,lc);lg.addColorStop(.5,'#ffffff22');lg.addColorStop(1,lc);x.fillStyle=lc;x.fill();x.globalCompositeOperation='source-atop';x.fillStyle=lg;x.globalAlpha=.25;x.fill();
+  x.globalAlpha=1;x.globalCompositeOperation='source-over';x.fillStyle='#0b0a0acc';const pw=Math.max(1.5,d*.045),ph=Math.max(2,d*.06);
+  for(let px=lx+d*.08;px<lx+len*.62;px+=d*.13){x.fillRect(px,ly+lhgt*.07,pw,ph);x.fillRect(px,ly+lhgt-lhgt*.07-ph,pw,ph);}x.restore();
+  // body: label wrapped on a cylinder
+  const sw=tex.width/TW;
+  for(let i=0;i<d;i++){const xx=(i+.5)/d*2-1,th=Math.asin(Math.max(-1,Math.min(1,xx))),u=160+th*TW/(2*Math.PI);
+    x.drawImage(tex,Math.max(0,Math.min(tex.width-1,u*sw)),0,Math.max(1,sw*TW/(2*Math.PI)*(Math.asin(Math.min(1,xx+2/d))-th)),tex.height,left+i,top,1.2,lh);}
+  const sg=x.createLinearGradient(left,0,left+d,0);
+  sg.addColorStop(0,'rgba(0,0,0,.72)');sg.addColorStop(.18,'rgba(0,0,0,.18)');sg.addColorStop(.32,'rgba(255,255,255,.22)');sg.addColorStop(.42,'rgba(255,255,255,.05)');sg.addColorStop(.75,'rgba(0,0,0,.18)');sg.addColorStop(1,'rgba(0,0,0,.75)');
+  x.fillStyle=sg;x.fillRect(left,top,d,lh);
+  // metal caps
+  const metal=(y,h)=>{const g=x.createLinearGradient(left,0,left+d,0);g.addColorStop(0,'#3d4248');g.addColorStop(.3,'#f4f7fa');g.addColorStop(.45,'#aab1b9');g.addColorStop(.8,'#6c737b');g.addColorStop(1,'#2c3035');
+    x.fillStyle=g;x.beginPath();x.ellipse(cx,y+h,d/2+d*.03,ry,0,0,Math.PI);x.lineTo(left-d*.03,y);x.ellipse(cx,y,d/2+d*.03,ry,0,Math.PI,0,true);x.closePath();x.fill();};
+  metal(top+lh-1,rim);metal(top-rim,rim);
+  x.fillStyle='#d9dee3';x.beginPath();x.ellipse(cx,top-rim,d/2+d*.03,ry,0,0,7);x.fill();
+  x.fillStyle='#9aa1a9';x.beginPath();x.ellipse(cx,top-rim,d/2-d*.03,ry*.75,0,0,7);x.fill();
+  // spool knob
+  const kw=d*.36,kh=d*.16,ky=top-rim-kh;const kg=x.createLinearGradient(cx-kw/2,0,cx+kw/2,0);kg.addColorStop(0,'#111');kg.addColorStop(.35,'#555');kg.addColorStop(1,'#0c0c0c');
+  x.fillStyle=kg;x.fillRect(cx-kw/2,ky,kw,kh);x.fillStyle='#2a2a2a';x.beginPath();x.ellipse(cx,ky,kw/2,ry*.35,0,0,7);x.fill();
+  x.fillStyle='#0a0a0a';x.beginPath();x.ellipse(cx,ky,kw*.18,ry*.13,0,0,7);x.fill();
+}
+
+let thumbJob=0;
+function drawThumbs(){
+  const job=++thumbJob,cs=[...document.querySelectorAll('.lk canvas')];let i=0;
+  const step=()=>{if(job!==thumbJob)return;const t0=performance.now();
+    while(i<cs.length&&performance.now()-t0<12){const c=cs[i++];drawCan(c,looks[+c.dataset.i]);}
+    if(i<cs.length)requestAnimationFrame(step);};
+  step();
+}
+function drawBig(){const L=looks[cur];if(!$('empty').hidden){drawCan($('bigcan'),L);$('ebrand').textContent=L?L.brand:'';$('estock').textContent=L?L.stock2:'No film loaded';}}
+// ---------- UI ----------
+function renderTabs(){
+  $('tabs').innerHTML=SHELVES.map(([k,l])=>`<button class="chip" data-s="${k}" aria-pressed="${k===shelf}">${l}</button>`).join('');
+}
+function visible(){
+  const q=$('q').value.trim().toLowerCase();
+  return looks.map((L,i)=>i).filter(i=>{const L=looks[i];return (shelf==='ALL'||L.shelf===shelf)&&(!q||(L.name+' '+L.stock+' '+L.brand+' '+L.desc).toLowerCase().includes(q))});
+}
+function renderList(){
+  const ids=visible();
+  $('list').innerHTML=ids.length?ids.map(i=>{const L=looks[i];return `<button class="lk" data-i="${i}" aria-pressed="${i===cur}"><canvas width="240" height="200" data-i="${i}"></canvas><b>${esc(L.stock2||L.name)}</b><small>${esc(L.brand)} · ${esc(L.name)}</small></button>`}).join(''):'<p style="grid-column:1/-1;color:var(--mute);padding:8px">No film matches that search.</p>';
+  drawThumbs();
+}
+function renderNow(){
+  const L=looks[cur];
+  $('brand').textContent=L?L.brand:'';
+  $('name').textContent=L?L.stock2:'Original';
+  $('desc').textContent=L?L.desc+' · NOVA look “'+L.name+'”':'No look applied. Pick a film below.';
+  $('facts').innerHTML=L?`<span>ISO<b>${L.can.iso}</b></span><span>Process<b>${esc(L.can.process)}</b></span><span class="k">Type<b>${L.kind}</b></span>`:'';
+  const dots=n=>n?'●'.repeat(n)+'<em>'+'●'.repeat(5-n)+'</em>':'<em>n/a</em>';
+  $('rate').innerHTML=L?['Grain','Punch','Colour','Warmth'].map((k,j)=>`<span>${k}<i>${dots(L.rate[j])}</i></span>`).join(''):'';
+  drawBig();
+  $('vars').innerHTML=L&&L.v.length>1?L.v.map((v,j)=>`<button class="chip" data-v="${j}" aria-pressed="${j===vi}">${esc(v.label)}</button>`).join(''):'';
+  for(const b of document.querySelectorAll('.lk'))b.setAttribute('aria-pressed',+b.dataset.i===cur);
+}
+function pick(i,keepGrain){
+  cur=i;vi=0;
+  if(!keepGrain){const g=i>=0?GRAIN[looks[i].grain]:0;$('grain').value=g;$('grainv').textContent=g;}
+  renderNow();draw();
+  try{localStorage.setItem('nova-look',i>=0?looks[i].name:'')}catch(e){}
+}
+$('tabs').onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;shelf=b.dataset.s;renderTabs();renderList();};
+$('q').oninput=renderList;
+$('list').onclick=e=>{const b=e.target.closest('.lk');if(b)pick(+b.dataset.i);};
+$('vars').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;vi=+b.dataset.v;renderNow();draw();};
+$('amt').oninput=()=>{$('amtv').textContent=$('amt').value+'%';draw();};
+$('grain').oninput=()=>{$('grainv').textContent=$('grain').value;draw();};
+$('none').onclick=()=>pick(-1);
+$('rnd').onclick=()=>{const ids=visible().filter(i=>i!==cur);if(ids.length)pick(ids[Math.random()*ids.length|0]);};
+$('cmp').onclick=()=>{cmp=!cmp;split=.5;$('cmp').setAttribute('aria-pressed',cmp);draw();};
+addEventListener('keydown',e=>{
+  if(e.target.matches('input[type=search]')||!looks.length)return;
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+    const ids=visible();if(!ids.length)return;let k=ids.indexOf(cur);k=e.key==='ArrowDown'?(k+1)%ids.length:(k<=0?ids.length-1:k-1);
+    e.preventDefault();pick(ids[k]);document.querySelector(`.lk[data-i="${ids[k]}"]`)?.scrollIntoView({block:'nearest'});
+  }
+});
+// split drag
+const wrap=$('wrap');let dragging=false;
+const setSplit=e=>{const r=cv.getBoundingClientRect();split=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));draw();};
+wrap.addEventListener('pointerdown',e=>{if(!cmp)return;dragging=true;wrap.setPointerCapture(e.pointerId);setSplit(e);});
+wrap.addEventListener('pointermove',e=>{if(dragging)setSplit(e);});
+wrap.addEventListener('pointerup',()=>dragging=false);
+// loading photos
+function loadFile(f){
+  if(!f||!f.type.startsWith('image/'))return;
+  const u=URL.createObjectURL(f),im=new Image();
+  im.onload=()=>{if(!lut){pending=im;return;}setImage(im);URL.revokeObjectURL(u);};
+  im.onerror=()=>{$('loading').hidden=false;$('loading').textContent='That file could not be opened as an image (HEIC/RAW are not supported by browsers; try a JPEG).';};
+  im.src=u;
+}
+$('file').onchange=e=>loadFile(e.target.files[0]);
+const st=$('stage');
+st.addEventListener('dragover',e=>{e.preventDefault();st.classList.add('over');});
+st.addEventListener('dragleave',e=>{if(e.target===st||e.target.id==='drop')st.classList.remove('over');});
+st.addEventListener('drop',e=>{e.preventDefault();st.classList.remove('over');loadFile(e.dataTransfer.files[0]);});
+addEventListener('paste',e=>{const f=[...(e.clipboardData?.files||[])][0];if(f)loadFile(f);});
+// saving: plain browser download when hosted outside Claude
+if(!window.claude){$('save').hidden=false;$('save').onclick=()=>{draw(true);cv.toBlob(b=>{draw();
+  const L=looks[cur],nm=(L?L.name+(vi?' '+L.v[vi].label:''):'original').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-');
+  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='nova-'+nm+'.jpg';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);},'image/jpeg',.92);};}
+window.claude?.use?.('downloads').then(dl=>{
+  if(!dl)return;$('save').hidden=false;
+  $('save').onclick=()=>{draw(true);cv.toBlob(async b=>{draw();
+    const L=looks[cur],nm=(L?L.name+(vi?' '+L.v[vi].label:''):'original').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-');
+    try{await dl.save({filename:'nova-'+nm+'.jpg',data:b});}catch(e){}},'image/jpeg',.92);};
+}).catch(()=>{});
+// boot
+async function boot(){
+  if(!gl)return;
+  try{initGL();}catch(e){$('loading').textContent='WebGL error: '+e;return;}
+  const lr=await fetch('looks.json');looks=await lr.json();renderTabs();renderList();if(document.fonts)document.fonts.ready.then(()=>{drawThumbs();drawBig();});
+  $('loading').textContent='Loading film LUTs…';
+  const r=await fetch('luts.json'),rd=r.body.getReader(),parts=[];let got=0;
+  for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;$('loading').textContent=`Loading film LUTs… ${(got/1e6).toFixed(1)} MB`;}
+  const txt=new TextDecoder().decode(await new Blob(parts).arrayBuffer());
+  const b64=JSON.parse(txt).b64,bin=atob(b64);lut=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)lut[i]=bin.charCodeAt(i);
+  $('loading').hidden=true;
+  let start=looks.findIndex(l=>l.name==='Portrait 400');
+  try{const s=localStorage.getItem('nova-look');if(s!==null){const k=looks.findIndex(l=>l.name===s);start=s===''?-1:(k>=0?k:start);}}catch(e){}
+  pick(start);
+  if(pending)setImage(pending);
+}
+boot().catch(e=>{$('loading').hidden=false;$('loading').textContent='Could not load the film looks: '+e;});
+}
+</script>
+</body>
+</html>
